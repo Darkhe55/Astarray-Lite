@@ -16,9 +16,19 @@ import { UserTurnController } from "../messages/user-turn.js";
 import { resolveLitePaths, type LitePaths } from "../persistence/lite-paths.js";
 import { LiteLock } from "../persistence/lock.js";
 import { recoverLiteState } from "../persistence/recovery.js";
-import { PermissionManager } from "../permissions/permission-manager.js";
-import type { LiteCapabilityId, LitePermissionProfile } from "../permissions/capabilities.js";
-import { createSafePreview } from "../permissions/safe-preview.js";
+import { PermissionService } from "../permissions/permission-service.js";
+import type {
+  LiteApprovalDecisionResult,
+  LitePendingApproval,
+  LitePermissionCapabilitySnapshot,
+  LitePermissionEvaluation,
+} from "../permissions/permission-service.js";
+import type { LiteArgumentRuleInput } from "../permissions/argument-rules.js";
+import type {
+  LiteCapabilityId,
+  LitePermissionDecision,
+  LitePermissionProfile,
+} from "../permissions/capabilities.js";
 import type { LiteProvider } from "../runtime/provider.js";
 import type { ShellProcessRunner } from "../tools/builtin/shell-tool.js";
 import { registerFileTools } from "../tools/builtin/file-tools.js";
@@ -63,6 +73,7 @@ export interface ProductKernelOptions {
   readonly documentAdapter?: DocumentAdapter;
   readonly profile?: LitePermissionProfile;
   readonly approvalHandler?: (request: ProductApprovalRequest) => Promise<LiteApprovalDecision>;
+  readonly approvalTimeoutMilliseconds?: number;
   readonly systemPromptText?: string;
   readonly systemPromptVersion?: string;
   readonly maxOutputTokens?: number;
@@ -87,6 +98,24 @@ export interface ProductKernel extends LiteKernelPort {
   listBackups(limit?: number): Promise<readonly FileBackupRecord[]>;
   restoreBackup(backupId: string): Promise<FileBackupRecord>;
   exportDiagnostics(filePath: string): Promise<DiagnosticBundle>;
+  queryPermissionCapabilities(): LitePermissionCapabilitySnapshot;
+  listPermissionApprovals(): readonly LitePendingApproval[];
+  decidePermissionApproval(
+    requestId: string,
+    decision: LiteApprovalDecision,
+  ): LiteApprovalDecisionResult;
+  evaluatePermission(
+    toolName: string,
+    argumentsValue: unknown,
+  ): LitePermissionEvaluation;
+  setToolPermission(
+    toolName: string,
+    decision: LitePermissionDecision | null,
+  ): Promise<void>;
+  setToolArgumentRules(
+    toolName: string,
+    rules: readonly LiteArgumentRuleInput[],
+  ): Promise<void>;
 }
 
 class ProductKernelImpl implements ProductKernel {
@@ -100,6 +129,7 @@ class ProductKernelImpl implements ProductKernel {
   private readonly recoverOnStart: boolean;
   private readonly backupStore: FileBackupStore;
   private readonly replyStore: ReplyStore;
+  private readonly permissions: PermissionService;
   private readonly metrics = new LiteMetrics();
   private readonly recentEvents: LiteEvent[] = [];
 
@@ -113,6 +143,7 @@ class ProductKernelImpl implements ProductKernel {
     lock: LiteLock;
     backupStore: FileBackupStore;
     replyStore: ReplyStore;
+    permissions: PermissionService;
   }) {
     this.options = input.options;
     this.paths = input.paths;
@@ -123,6 +154,7 @@ class ProductKernelImpl implements ProductKernel {
     this.lock = input.lock;
     this.backupStore = input.backupStore;
     this.replyStore = input.replyStore;
+    this.permissions = input.permissions;
     this.recoverOnStart = input.options.recoverOnStart ?? true;
     this.runtime.subscribe((event) => {
       this.recentEvents.push(event);
@@ -156,6 +188,7 @@ class ProductKernelImpl implements ProductKernel {
 
   async stop(): Promise<void> {
     this.listener.stop();
+    this.permissions.cancelPending();
     await this.runtime.stop();
     await this.lock.release();
   }
@@ -261,6 +294,42 @@ class ProductKernelImpl implements ProductKernel {
     await writeDiagnosticBundle(filePath, bundle);
     return bundle;
   }
+
+  queryPermissionCapabilities(): LitePermissionCapabilitySnapshot {
+    return this.permissions.describe();
+  }
+
+  listPermissionApprovals(): readonly LitePendingApproval[] {
+    return this.permissions.listPendingApprovals();
+  }
+
+  decidePermissionApproval(
+    requestId: string,
+    decision: LiteApprovalDecision,
+  ): LiteApprovalDecisionResult {
+    return this.permissions.decideApproval(requestId, decision, "user");
+  }
+
+  evaluatePermission(
+    toolName: string,
+    argumentsValue: unknown,
+  ): LitePermissionEvaluation {
+    return this.permissions.evaluate({ toolName, argumentsValue });
+  }
+
+  async setToolPermission(
+    toolName: string,
+    decision: LitePermissionDecision | null,
+  ): Promise<void> {
+    await this.permissions.setToolDecision(toolName, decision);
+  }
+
+  async setToolArgumentRules(
+    toolName: string,
+    rules: readonly LiteArgumentRuleInput[],
+  ): Promise<void> {
+    await this.permissions.setToolArgumentRules(toolName, rules);
+  }
 }
 
 export async function createProductKernel(options: ProductKernelOptions): Promise<ProductKernel> {
@@ -306,32 +375,34 @@ export async function createProductKernel(options: ProductKernelOptions): Promis
   registerReplyTools(registry, { workspaceRoot: options.workspaceRootPath, replyStore, messageSlot: slot });
   registerTaskTools(registry, { paths, taskStore, userTurn, now });
 
-  const permissionManager = new PermissionManager({
+  const permissions = new PermissionService({
+    filePath: paths.permissionsFile,
+    backupPath: paths.permissionsBackupFile,
+    auditFilePath: paths.auditFile,
+    registry,
+    scope: options.projectIdentifier,
     profile: options.profile ?? "balanced",
-    now,
+    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.approvalTimeoutMilliseconds === undefined
+      ? {}
+      : { approvalTimeoutMilliseconds: options.approvalTimeoutMilliseconds }),
+    ...(options.approvalHandler === undefined
+      ? {}
+      : {
+          approvalHandler: (request: {
+            toolName: string;
+            capability: LiteCapabilityId;
+            safePreview: string;
+          }) =>
+            options.approvalHandler!({
+              toolName: request.toolName,
+              capability: request.capability,
+              safePreview: request.safePreview,
+            }),
+        }),
   });
-  const hooks: ToolExecutionHooks = {
-    authorize: (spec, argumentsValue) =>
-      permissionManager.authorize({
-        toolName: spec.name,
-        capability: spec.capability,
-        argumentsValue,
-      }),
-    requestApproval: async (spec, argumentsValue) => {
-      if (options.approvalHandler === undefined) return false;
-      const capability = spec.capability;
-      const decision = await options.approvalHandler({
-        toolName: spec.name,
-        capability,
-        safePreview: createSafePreview(spec.name, argumentsValue),
-      });
-      if (decision === "deny") return false;
-      if (decision === "allow-session" && capability !== undefined) {
-        permissionManager.grantSession(capability, spec.name, argumentsValue);
-      }
-      return true;
-    },
-  };
+  await permissions.load();
+  const hooks: ToolExecutionHooks = permissions.getToolExecutionHooks();
   const toolExecutor = new ToolExecutor({ registry, hooks });
   const runtime = new LiteKernelRuntime({
     stateDirectory: options.stateDirectory ?? ".astarray-lite",
@@ -376,5 +447,6 @@ export async function createProductKernel(options: ProductKernelOptions): Promis
     lock,
     backupStore,
     replyStore,
+    permissions,
   });
 }

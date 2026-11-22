@@ -32,6 +32,8 @@ export interface LitePaths {
   readonly lockFile: string;
   readonly auditFile: string;
   readonly metricsFile: string;
+  readonly permissionsFile: string;
+  readonly permissionsBackupFile: string;
 }
 
 export interface ResolveLitePathsInput {
@@ -116,6 +118,8 @@ export function resolveLitePaths(input: ResolveLitePathsInput): LitePaths {
     lockFile: path.join(stateRoot, "locks", "kernel.lock"),
     auditFile: path.join(stateRoot, "audit.jsonl"),
     metricsFile: path.join(stateRoot, "metrics.jsonl"),
+    permissionsFile: path.join(stateRoot, "permissions.json"),
+    permissionsBackupFile: path.join(stateRoot, "permissions.json.bak"),
   };
 }
 

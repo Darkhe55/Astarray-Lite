@@ -1,6 +1,16 @@
 import type { LiteEventListener, LiteEventSubscription } from "../contracts/events.js";
 import type { LiteKernelSnapshot, LiteUserMessageReceipt } from "../contracts/kernel-port.js";
 import type { LiteGoalProjection } from "../facade/goal-projection.js";
+import type {
+  LiteApprovalDecisionResult,
+  LitePendingApproval,
+  LitePermissionCapabilitySnapshot,
+  LitePermissionEvaluation,
+} from "../permissions/permission-service.js";
+import type {
+  LiteArgumentRuleInput,
+} from "../permissions/argument-rules.js";
+import type { LitePermissionDecision } from "../permissions/capabilities.js";
 import { describeLiteCapabilities, type LiteCapabilityDescriptor } from "../contracts/capabilities.js";
 import { projectGuiHistory, type GuiHistoryMessage } from "../facade/history-projection.js";
 import { projectGuiTasks, type GuiTaskRow } from "../facade/gui-projection.js";
@@ -36,6 +46,12 @@ export interface ProductGuiPort {
   queryTasks(): Promise<readonly GuiTaskRow[]>;
   queryApprovals(): readonly PendingApproval[];
   resolveApproval(id: string, decision: LiteApprovalDecision): boolean;
+  queryPermissionCapabilities(): LitePermissionCapabilitySnapshot;
+  listPermissionApprovals(): readonly LitePendingApproval[];
+  decidePermissionApproval(id: string, decision: LiteApprovalDecision): LiteApprovalDecisionResult;
+  evaluatePermission(toolName: string, argumentsValue: unknown): LitePermissionEvaluation;
+  setToolPermission(toolName: string, decision: LitePermissionDecision | null): Promise<void>;
+  setToolArgumentRules(toolName: string, rules: readonly LiteArgumentRuleInput[]): Promise<void>;
 }
 
 /**
@@ -111,5 +127,38 @@ export class ProductGuiAdapter implements ProductGuiPort {
 
   resolveApproval(id: string, decision: LiteApprovalDecision): boolean {
     return this.approvals?.resolve(id, decision) ?? false;
+  }
+
+  queryPermissionCapabilities(): LitePermissionCapabilitySnapshot {
+    return this.kernel.queryPermissionCapabilities();
+  }
+
+  listPermissionApprovals(): readonly LitePendingApproval[] {
+    return this.kernel.listPermissionApprovals();
+  }
+
+  decidePermissionApproval(
+    id: string,
+    decision: LiteApprovalDecision,
+  ): LiteApprovalDecisionResult {
+    return this.kernel.decidePermissionApproval(id, decision);
+  }
+
+  evaluatePermission(toolName: string, argumentsValue: unknown): LitePermissionEvaluation {
+    return this.kernel.evaluatePermission(toolName, argumentsValue);
+  }
+
+  async setToolPermission(
+    toolName: string,
+    decision: LitePermissionDecision | null,
+  ): Promise<void> {
+    await this.kernel.setToolPermission(toolName, decision);
+  }
+
+  async setToolArgumentRules(
+    toolName: string,
+    rules: readonly LiteArgumentRuleInput[],
+  ): Promise<void> {
+    await this.kernel.setToolArgumentRules(toolName, rules);
   }
 }

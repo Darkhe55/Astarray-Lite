@@ -153,7 +153,7 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/u,
 ];
 
-const PATH_ARGUMENT_KEYS = new Set([
+export const PATH_ARGUMENT_KEYS = new Set([
   "path",
   "filePath",
   "cwd",
