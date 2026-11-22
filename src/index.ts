@@ -24,6 +24,7 @@ export * from "./product/product-kernel.js";
 export * from "./product/credential-store.js";
 export * from "./product/windows-credential-store.js";
 export * from "./product/config.js";
+export * from "./product/provider-presets.js";
 export * from "./product/approval-broker.js";
 export * from "./product/gui-adapter.js";
 export * from "./product/update-check.js";

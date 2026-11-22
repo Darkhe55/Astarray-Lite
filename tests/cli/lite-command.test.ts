@@ -6,6 +6,10 @@ import { runCommand, runLiteCommand } from "../../src/cli/lite-command.js";
 import { InMemoryCredentialStore } from "../../src/product/credential-store.js";
 import { saveProductConfig } from "../../src/product/config.js";
 import { FakeProvider } from "../../src/runtime/fake-provider.js";
+import { resolveLitePaths } from "../../src/persistence/lite-paths.js";
+import { createGoalTask } from "../../src/tasks/goal-task.js";
+import { TaskSequenceStore } from "../../src/tasks/task-sequence-store.js";
+import { TaskStore } from "../../src/tasks/task-store.js";
 import { createTestDirectory, removeTestDirectory } from "../persistence/test-paths.js";
 
 const directories: string[] = [];
@@ -62,6 +66,50 @@ describe("lite CLI", () => {
     expect(run.output).toBe("human answer");
     const goals = await runLiteCommand(["goals", "--kernel", "lite", "--json"]);
     expect(JSON.parse(goals.output)).toMatchObject({ ok: true, goals: [] });
+  });
+
+  it("lists goal tasks from the project state file", async () => {
+    const workspace = await createTestDirectory("cli-goals");
+    directories.push(workspace);
+    const paths = resolveLitePaths({
+      stateDirectory: ".astarray-lite",
+      workspaceRootPath: workspace,
+    });
+    const store = new TaskStore({
+      sequenceStore: new TaskSequenceStore(paths),
+      recordsFile: paths.taskRecordsFile,
+    });
+    await store.insertTask(
+      createGoalTask({
+        taskId: "goal-1",
+        title: "Ship v1",
+        objective: "Ship the first Lite release",
+        goal: { situation: "Release is blocked", successCriteria: ["tests pass"] },
+      }),
+    );
+
+    const json = await runLiteCommand(["goals", "--kernel", "lite", "--json"], {
+      cwd: workspace,
+    });
+    expect(json.exitCode).toBe(0);
+    expect(JSON.parse(json.output)).toMatchObject({
+      ok: true,
+      kernel: "lite",
+      command: "goals",
+      goals: [
+        {
+          goalTaskId: "goal-1",
+          title: "Ship v1",
+          goalState: "pursuing",
+          successCriteriaCount: 1,
+        },
+      ],
+    });
+
+    const human = await runLiteCommand(["goals", "--kernel", "lite"], { cwd: workspace });
+    expect(human.output).toContain("pursuing");
+    expect(human.output).toContain("Ship v1");
+    expect(human.output).toContain("goal-1");
   });
 
   it("maps invalid input to a non-zero exit code and JSON error", async () => {

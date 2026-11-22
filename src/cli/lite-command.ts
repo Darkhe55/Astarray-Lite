@@ -10,6 +10,8 @@ import { EnvironmentCredentialStore, type CredentialStore } from "../product/cre
 import { resolveLitePaths } from "../persistence/lite-paths.js";
 import { readJsonWithBackup } from "../persistence/state-store.js";
 import { TaskSequenceStore } from "../tasks/task-sequence-store.js";
+import { TaskStore } from "../tasks/task-store.js";
+import { projectGoals } from "../facade/goal-projection.js";
 import { LiteMetrics } from "../observability/metrics.js";
 import { buildDiagnosticBundle, writeDiagnosticBundle } from "../observability/diagnostic-bundle.js";
 import path from "node:path";
@@ -273,11 +275,26 @@ export async function runLiteCommand(
       };
     }
     if (parsed.command === "goals") {
+      const workspace = path.resolve(options.cwd ?? ".");
+      const paths = resolveLitePaths({
+        stateDirectory: ".astarray-lite",
+        workspaceRootPath: workspace,
+      });
+      const tasks = new TaskStore({
+        sequenceStore: new TaskSequenceStore(paths),
+        recordsFile: paths.taskRecordsFile,
+      });
+      await tasks.load();
+      const goals = projectGoals(tasks.list());
       return {
         exitCode: 0,
         output: parsed.json
-          ? JSON.stringify({ ok: true, kernel: "lite", command: "goals", goals: [] })
-          : "(no goals)",
+          ? JSON.stringify({ ok: true, kernel: "lite", command: "goals", goals })
+          : goals.length === 0
+            ? "(no goals)"
+            : goals
+                .map((goal) => `${goal.goalState}\t${goal.title}\t${goal.goalTaskId}`)
+                .join("\n"),
       };
     }
     return errorResult(new LiteError("LITE_INVALID_ARGUMENT", "command must be run or goals"), parsed.json);
