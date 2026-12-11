@@ -22,6 +22,10 @@ import type { TaskStore } from "../tasks/task-store.js";
 import { ToolRegistry } from "../tools/tool-registry.js";
 import type { ToolExecutor } from "../tools/tool-executor.js";
 import { resolveWorkspacePath } from "../tools/builtin/path-safety.js";
+import {
+  DEFAULT_LITE_SYSTEM_PROMPT,
+  LITE_SYSTEM_PROMPT_VERSION,
+} from "./lite-system-prompt.js";
 
 export interface LiteKernelRuntimeOptions extends LiteKernelOptions {
   readonly sessionId: string;
@@ -187,8 +191,8 @@ export class LiteKernelRuntime implements LiteKernelPort {
     try {
       const tools = this.options.registry.getContextDefinitions();
       const assembled = assembleContext({
-        promptVersion: this.options.systemPromptVersion ?? "lite-1.0",
-        promptText: this.options.systemPromptText ?? "You are the Astarray Lite single-agent kernel.",
+        promptVersion: this.options.systemPromptVersion ?? LITE_SYSTEM_PROMPT_VERSION,
+        promptText: this.options.systemPromptText ?? DEFAULT_LITE_SYSTEM_PROMPT,
         toolsetRevision: this.options.registry.getRevision(),
         tools,
         user: {
@@ -214,7 +218,7 @@ export class LiteKernelRuntime implements LiteKernelPort {
       const result = await runner.run({
         provider: this.options.provider,
         messages: [
-          { role: "system", content: this.options.systemPromptText ?? "You are the Astarray Lite single-agent kernel." },
+          { role: "system", content: this.options.systemPromptText ?? DEFAULT_LITE_SYSTEM_PROMPT },
           {
             role: "user",
             content: active.text,
@@ -357,8 +361,7 @@ export class LiteKernelRuntime implements LiteKernelPort {
           {
             role: "system",
             content:
-              this.options.systemPromptText ??
-              "You are the Astarray Lite single-agent kernel.",
+              this.options.systemPromptText ?? DEFAULT_LITE_SYSTEM_PROMPT,
           },
           { role: "user", content: taskPrompt },
         ],
