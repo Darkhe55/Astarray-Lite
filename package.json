@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Single-agent task kernel for Astarray Lite",
+  "license": "MIT-NC",
   "engines": {
     "node": ">=20"
   },
