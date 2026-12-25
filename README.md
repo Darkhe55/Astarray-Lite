@@ -1,5 +1,7 @@
 # Astarray Lite
 
+简体中文 | [English](README.en.md)
+
 单 Agent 任务内核（single-agent task kernel）。面向桌面/CLI 嵌入的 Lite 版本：一个内核、一个活动任务、一个活动用户消息，内置工具、审批、持久化与恢复。
 
 - 版本：`0.1.0-alpha.1`（未签名内测）
@@ -38,7 +40,7 @@ astarray-lite diagnostics [--json] [--out FILE]
 | `goals` | 读取项目状态并列出目标（goal）任务投影 |
 | `diagnostics` | 生成脱敏诊断包（事件、指标、状态） |
 
-`--kernel lite` 必须显式传入；该包不提供 core 内核。
+`--kernel lite` 必须显式传入；缺省（未传或传其他值）会提示本包不提供 core 内核并以退出码 `0` 结束，不会执行任务。
 
 退出码：`0` 成功、`2` 参数错误、`3` 任务不存在、`4` 权限/凭据失败、`1` 其他错误。
 
@@ -68,7 +70,7 @@ await app.submitTask({
 ## 数据与状态
 
 - 默认状态目录：工作区下的 `.astarray-lite/`（任务序列、记录、回复、事件、锁）。
-- 允许外部状态目录时，可把状态放在工作区之外（`allowExternalStateDirectory: true`）。
+- 通过 `createProductKernel`（或底层 `resolveLitePaths`）传入 `allowExternalStateDirectory: true`，可把状态放在工作区之外（`LiteApplicationOptions` 不提供该字段）。
 - 写文件前会保存 pre-image 备份；状态文件采用原子写 + `.bak` 备份。
 - 同一工作区只允许一个内核持有锁；进程异常退出后旧的锁可按陈旧策略接管。
 - 启动时执行崩溃恢复：未完成轮次、未知工具结果、破损状态都有对应处理。
@@ -100,7 +102,7 @@ await app.submitTask({
 
 - 单 Agent：无跨 Agent 委派、无 DAG 调度、无任务包。
 - 单活动任务 + 单活动用户消息；用户消息优先于后台任务。
-- 无显式 Goal Mode 控制面，目标是任务属性。
+- 无显式 Goal Mode 控制面（`explicitGoalMode: false`）；Goal 以任务目标字段及投影/排程/复盘辅助模块（`goal-task`、`goal-projection`、`goal-scheduler`、`goal-review`）提供。
 - 无跨项目借调。
 
 ## 测试与校验
@@ -113,7 +115,7 @@ npm run verify:pack
 npm run check          # 以上四步串联
 ```
 
-测试覆盖内核循环、抢占、恢复、故障注入、权限、工具、MCP、观测、CLI、GUI 契约与 21 场景矩阵。`tests/live/openai-live.test.ts` 需要真实 Key，默认跳过。
+测试覆盖内核循环、抢占、恢复、故障注入、权限、工具、MCP、观测、CLI、GUI 契约与 21 场景矩阵。`tests/live/openai-live.test.ts` 仅在设置真实 `ASTRARRAY_LITE_API_KEY` 时运行，默认跳过。
 
 ## 桌面版与 GUI
 
@@ -140,6 +142,7 @@ src/
   runtime/        provider、重试、用量预算
   security/       prompt 注入扫描
   tasks/          任务记录、序列、目标、完成校验
+  testing/        故障注入等测试辅助
   tools/          工具注册/执行、内置工具、工具包
 tests/            vitest 测试
 packaging/        tarball 安装脚本
