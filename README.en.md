@@ -7,6 +7,7 @@ A single-agent task kernel. The Lite edition is designed for desktop/CLI embeddi
 - Version: `0.1.0-alpha.1` (unsigned internal beta)
 - Node.js: >= 20
 - Runtime dependencies: 0 (devDependencies only)
+- User manual: [docs/manual/README.md](docs/manual/README.md) (Chinese, organized by Diátaxis).
 
 ## Quick start
 

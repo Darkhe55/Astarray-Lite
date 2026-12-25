@@ -7,6 +7,7 @@
 - 版本：`0.1.0-alpha.1`（未签名内测）
 - Node.js：>= 20
 - 运行时依赖：0（仅 devDependencies）
+- 使用手册：[docs/manual/README.md](docs/manual/README.md)（中文，按 Diátaxis 四象限组织）。
 
 ## 快速开始
 
